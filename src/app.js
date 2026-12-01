@@ -9,6 +9,13 @@ const views = require('./views');
 
 const PORT = process.env.PORT || 4170;
 const ADMIN_KEY = process.env.ADMIN_KEY || 'twin-deck';
+// The One Membership bridge (2026-12-01): the Gatekeeper hub holds the
+// one member roll for every house. GK_MEMBERSHIP_SECRET is the house
+// secret this house shares with the hub — set on BOTH services by the
+// keeper; while it is unset the bridge is inert and the Arena behaves
+// exactly as it always has.
+const GK_HUB_URL = String(process.env.GK_HUB_URL || 'https://gatekeeper-gd3n.onrender.com').replace(/\/+$/, '');
+const GK_MEMBERSHIP_SECRET = String(process.env.GK_MEMBERSHIP_SECRET || '');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 // State is initialized by src/server.js (the boot file) BEFORE this module
@@ -197,6 +204,136 @@ function deckBack(res, formKey, extra) {
   const q = extra || '';
   if (formKey && formKey === ADMIN_KEY) return redirect(res, '/deck?key=' + encodeURIComponent(ADMIN_KEY) + (q ? '&' + q : ''));
   return redirect(res, '/deck' + (q ? '?' + q : ''));
+}
+
+// ---------- the One Membership bridge (2026-12-01) ----------
+// Steven's order: ONE MEMBERSHIP ACROSS ALL HOUSES, the memberships
+// living in the Gatekeeper. This is the Arena's half of the hub's
+// contract (~/workspace/gatekeeper/MEMBERSHIP.md), membership wiring
+// only — no game mechanics change:
+// — THE GATE DOOR. A member signed in at the hub arrives through the
+//   Arena's gate carrying the gate's signed pass (the x-gk-sso
+//   header). The Arena verifies the signature itself and lands the
+//   member on their fighter — no second login. The landing maps hub
+//   member → fighter by hub id, then by email, then claims the
+//   visitor's own guest record (the house's carry-over rule: points,
+//   web and grudge kept, and the Founder's Ember grant moment applies
+//   exactly as at a manual claim), then births a fresh fighter.
+// — THE MEMBER KEY DOOR. The sign-in page's key form accepts the
+//   GATEKEEPER member key: the hub's verify door answers, its answer
+//   is HMAC-signed, and only a trusted answer lands anyone. (The
+//   deck's older one-time member tie is a separate door and is
+//   untouched.)
+// — THE STANDING. Rank and paidMultiplier are read from the hub on
+//   every landing and kept on the fighter's record (gkRank,
+//   gkMultiplier) — read live, never hard-coded here. The Arena has
+//   no metered membership allowance and no paid shelf — points and
+//   XP are earned in the ring, never bought or scaled — so the
+//   standing is carried and shown on the profile, nothing more.
+// Keys and passes are never stored, logged, or echoed.
+function gkHubEnabled() { return GK_MEMBERSHIP_SECRET.length > 0; }
+function gkStableStringify(x) {
+  if (x === null || typeof x !== 'object') return JSON.stringify(x);
+  if (Array.isArray(x)) return '[' + x.map(gkStableStringify).join(',') + ']';
+  return '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + gkStableStringify(x[k])).join(',') + '}';
+}
+function gkAnswerTrusted(payload) {
+  if (!payload || typeof payload !== 'object' || typeof payload.sig !== 'string') return false;
+  const { sig, ...rest } = payload;
+  const expected = crypto.createHmac('sha256', GK_MEMBERSHIP_SECRET).update(gkStableStringify(rest)).digest('hex');
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(String(sig), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const gkVerifyCache = new Map(); // key sha256 -> { member, at } — five minutes, the hub's own cache rhythm
+async function gkVerifyKey(key) {
+  const value = String(key || '').trim();
+  if (!gkHubEnabled() || !value) return null;
+  const cacheKey = crypto.createHash('sha256').update(value).digest('hex');
+  const hit = gkVerifyCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.member;
+  try {
+    const res = await fetch(GK_HUB_URL + '/__gk/api/membership/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gk-house-secret': GK_MEMBERSHIP_SECRET },
+      body: JSON.stringify({ key: value }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.ok !== true || !gkAnswerTrusted(data) || !data.member) return null;
+    gkVerifyCache.set(cacheKey, { member: data.member, at: Date.now() });
+    return data.member;
+  } catch { return null; }
+}
+const GK_SSO_MAX_AGE_MS = 5 * 60 * 1000;
+function gkSsoClaims(req) {
+  if (!gkHubEnabled()) return null;
+  const token = String((req.headers && req.headers['x-gk-sso']) || '');
+  const dot = token.indexOf('.');
+  if (dot < 1) return null;
+  const data = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac('sha256', GK_MEMBERSHIP_SECRET).update('gk-sso.' + data).digest('hex');
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(sig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  let claims;
+  try { claims = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); } catch { return null; }
+  if (!claims || typeof claims !== 'object') return null;
+  if (!claims.mid || !claims.email || !claims.rank) return null;
+  const iat = Number(claims.iat || 0);
+  if (!iat || Date.now() - iat > GK_SSO_MAX_AGE_MS || iat - Date.now() > 60 * 1000) return null;
+  return {
+    mid: String(claims.mid), email: String(claims.email).toLowerCase(), rank: String(claims.rank),
+    mult: claims.mult === null || claims.mult === undefined ? null : Number(claims.mult),
+    badges: Array.isArray(claims.badges) ? claims.badges.map(String) : [],
+  };
+}
+/* Land a hub member on their fighter. A record that gains its email
+   here is claimed at this moment — the Founder's Ember grant runs,
+   exactly as at a manual claim — and the hub standing is written on
+   every landing, so a change at the hub is the Arena's truth from
+   the member's next arrival. */
+function landHubPlayer(req, claims) {
+  let rec = Object.values(state.players).find(x => x.gkMemberId && x.gkMemberId === claims.mid) || null;
+  if (!rec) rec = Object.values(state.players).find(x => x.email && x.email === claims.email) || null;
+  let claimedNow = false;
+  if (!rec) {
+    const c = cookies(req);
+    const guest = c.ta_gid ? state.players[c.ta_gid] : null;
+    if (guest && !guest.email) { rec = guest; }
+    else {
+      rec = newPlayer(claims.email.split('@')[0].replace(/[._-]+/g, ' ').trim() || null);
+      state.players[rec.id] = rec;
+    }
+    rec.email = claims.email;
+    claimedNow = true;
+  }
+  rec.gkMemberId = claims.mid;
+  rec.gkRank = claims.rank;
+  rec.gkMultiplier = claims.mult;
+  ensurePlayer(rec);
+  if (claimedNow) game.grantFounderEmber(state, rec);
+  store.save(true);
+  return rec;
+}
+/* The gate door, run before identity is read: a valid pass lands
+   the member and lends the request their session, so the Arena
+   simply sees its fighter. Any failure leaves a guest a guest. */
+async function gkLanding(req, res) {
+  try {
+    if (!gkHubEnabled()) return;
+    const claims = gkSsoClaims(req);
+    if (!claims) return;
+    const rec = landHubPlayer(req, claims);
+    if (!rec) return;
+    const c = cookies(req);
+    if (c.ta_sess && state.sessions[c.ta_sess] === rec.id) return; // already landed
+    const tok = rid(24);
+    state.sessions[tok] = rec.id;
+    req.headers.cookie = (req.headers.cookie ? req.headers.cookie + '; ' : '') + 'ta_sess=' + tok;
+    setCookie(res, 'ta_sess', tok, 30);
+    store.save();
+  } catch (e) { console.error('[gk] landing failed, visitor left as guest:', e && e.message); }
 }
 
 // ---------- multipart (photo upload) ----------
@@ -736,6 +873,7 @@ async function route(req, res) {
   if (p.startsWith('/css/') || p.startsWith('/js/')) { if (serveStatic(res, PUBLIC_DIR, p.slice(1))) return; }
   if (p.startsWith('/uploads/')) { if (serveStatic(res, store.UPLOAD_DIR, p.slice('/uploads/'.length))) return; }
 
+  await gkLanding(req, res); // 2026-12-01: the Gatekeeper gate door — a hub member arrives already signed in
   const me = identity(req, res);
 
   // ---- pages
@@ -862,6 +1000,22 @@ async function route(req, res) {
     if (!rec || !checkPass(String(f.password || ''), rec.pass)) {
       return sendHtml(res, views.authPage(state, me, 'login', 'Email or password did not match. The Twin is patient; try again.'), 401);
     }
+    startSession(res, rec);
+    return redirect(res, '/profile');
+  }
+  if (method === 'POST' && p === '/auth/key') {
+    // The Gatekeeper member key door (2026-12-01): the hub's signed
+    // verify answer lands its member on their fighter — claiming the
+    // visitor's guest record on first sight, as the gate door does.
+    const f = await bodyForm(req);
+    const hubMember = await gkVerifyKey(f.key || '');
+    if (!hubMember) {
+      return sendHtml(res, views.authPage(state, me, 'login', 'That member key did not open the Arena. Check it and try again — the Twin is patient.'), 401);
+    }
+    const rec = landHubPlayer(req, {
+      mid: String(hubMember.id), email: String(hubMember.email).toLowerCase(), rank: String(hubMember.rank),
+      mult: hubMember.paidMultiplier === undefined ? null : hubMember.paidMultiplier, badges: [],
+    });
     startSession(res, rec);
     return redirect(res, '/profile');
   }

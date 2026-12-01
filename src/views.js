@@ -455,6 +455,11 @@ function authPage(state, me, kind, error) {
       <label>Password<input name="password" type="password" required minlength="8" autocomplete="${isLogin ? 'current-password' : 'new-password'}"></label>
       <button class="fightbtn" type="submit">${isLogin ? 'Sign in' : 'Create my profile'}</button>
     </form>
+    ${isLogin ? `<form method="post" action="/auth/key" class="authform">
+      <label>Gatekeeper Member Key<input name="key" type="password" autocomplete="off"></label>
+      <button class="fightbtn" type="submit">Sign in with my Member Key</button>
+    </form>
+    <p class="dim">One membership across every house: your Gatekeeper member key opens the Arena too — and arriving through the Gatekeeper's gate signs you in with no form at all.</p>` : ''}
     <p class="dim">${isLogin ? 'New here? <a href="/signup">Claim your profile</a>' : 'Already fighting? <a href="/login">Sign in</a>'}</p>
   </section>`;
   return shell(isLogin ? 'Sign in' : 'Sign up', body, me);
@@ -552,6 +557,7 @@ function profilePage(state, p, opts) {
         <h1>${esc(p.displayName || 'Fighter')}</h1>
         <p class="dim">${rec.bouts} bouts · ${rec.breaches} breaches · ${winRate}% breach rate · streak ${rec.streak > 0 ? '+' + rec.streak : rec.streak}${rec.bestSecs ? ` · best breach ${fmtTime(rec.bestSecs)}` : ''}</p>
         <p><strong>${p.points}</strong> mutation points · <strong>${ownedCount}</strong> evolutions · <a href="/web">open the web</a></p>
+        ${p.gkRank ? `<p class="dim">Gatekeeper standing: <strong>${esc(p.gkRank)}</strong> — one membership across all the houses, held at the Gatekeeper and read live from it.</p>` : ''}
         <p class="level-line"><strong>Level ${cls.level}</strong> · <span class="classchip c${cls.idx}">${esc(cls.name)} class</span> · ${xpNow} XP
           <span class="xpbar"><i style="width:${xpPct}%"></i></span> <span class="dim">${xpNext - xpNow} XP to level ${cls.level + 1} · XP is a track, never a currency</span></p>
       </div>
