@@ -10,6 +10,59 @@ function esc(s) {
 // gothic deep alike. Pure CSS sparks (capped count, reduced-motion safe).
 const EMBERS_HTML = `<div class="embers" aria-hidden="true">${'<i></i>'.repeat(14)}</div>`;
 
+// ---- MY MEMBERSHIP (the house standard, founding build 2026-12-21) -------
+// The button stands in the nav on every page; the panel is served by the
+// house itself at /my-membership (page + ?frag=1) and — because this house
+// knows its visitor at serve time — the overlay ships FILLED, the standing
+// printed into the page (STANDARD §8), under the trap-proof pattern (§5):
+// [hidden] CSS rule, guardian block first, opener second, nothing outside
+// the two blocks is load-bearing.
+const MM_CSS = `.mm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.66);z-index:99990;display:flex;align-items:flex-start;justify-content:center;padding:22px 12px;overflow:auto}
+.mm-overlay[hidden]{display:none}
+.mm-card{background:#171310;color:#f3ead8;max-width:560px;width:100%;border:1px solid #8a6d1d;border-radius:12px;padding:20px 22px;box-shadow:0 18px 60px rgba(0,0,0,.55);position:relative;text-align:left}
+.mm-x{position:absolute;top:8px;right:12px;background:none;border:0;color:#cbbd97;font-size:20px;cursor:pointer}
+.mm-panel h2{margin:0 24px 10px 0;font-size:22px;color:#f3ead8}
+.mm-sec{border-top:1px solid #3a3227;padding:10px 0 2px}
+.mm-sec h3{margin:0 0 6px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#d8b25c}
+.mm-sec p{margin:0 0 10px;line-height:1.55;color:#f3ead8}
+.mm-sec a{color:#ffd98a}
+.mm-foot{border-top:1px solid #3a3227;padding-top:10px;font-size:13px;color:#cbbd97;line-height:1.5}
+.mm-foot a{color:#ffd98a}`;
+const MM_FB = '<p><b>The house could not read the roll just now.</b></p><p>Nothing about your membership has changed — the read simply did not come back. <a href=/my-membership>Open the full My Membership page</a>, or close this panel and try again in a moment.</p>';
+const MM_BLOCK_A = `<script>(function(){try{var ov=document.getElementById('mmOverlay');if(!ov)return;var body=document.getElementById('mmBody');var FB='${MM_FB}';function close(){ov.hidden=true}ov.addEventListener('click',function(e){if(e.target===ov)close()});var x=ov.querySelector('.mm-x');if(x)x.addEventListener('click',close);document.addEventListener('keydown',function(e){if(e.key==='Escape')close()});var t=null;function rescue(){if(!ov.hidden&&body.getAttribute('data-mm-state')==='loading'){body.innerHTML=FB;body.setAttribute('data-mm-state','fallback')}}function arm(){if(t)clearTimeout(t);t=setTimeout(rescue,8000)}if(window.MutationObserver){new MutationObserver(function(){if(!ov.hidden)arm()}).observe(ov,{attributes:true,attributeFilter:['hidden']})}if(!ov.hidden)arm()}catch(e){}})();</script>`;
+const MM_BLOCK_B = `<script>(function(){try{var ov=document.getElementById('mmOverlay');if(!ov)return;var body=document.getElementById('mmBody');var FB='${MM_FB}';function open(e){if(e)e.preventDefault();if(body.getAttribute('data-mm-state')==='filled'){ov.hidden=false;return}body.setAttribute('data-mm-state','loading');body.innerHTML='<p>One moment — the house is checking the roll…</p>';ov.hidden=false;var done=false;function fin(h){if(done)return;done=true;body.innerHTML=h;body.setAttribute('data-mm-state','filled')}function fail(){if(done)return;done=true;body.innerHTML=FB;body.setAttribute('data-mm-state','fallback')}var ctl=('AbortController' in window)?new AbortController():null;var to=setTimeout(function(){try{if(ctl)ctl.abort()}catch(e){}fail()},8000);fetch('/my-membership?frag=1',{signal:ctl?ctl.signal:undefined}).then(function(r){if(!r.ok)throw new Error('read');return r.text()}).then(function(h){clearTimeout(to);fin(h)}).catch(function(){clearTimeout(to);fail()})}var bs=document.querySelectorAll('[data-mm]');for(var i=0;i<bs.length;i++)bs[i].addEventListener('click',open)}catch(e){}})();</script>`;
+
+function mmPanel(me) {
+  const claimed = !!(me && me.email);
+  let standing;
+  if (claimed) {
+    const since = me.createdAt ? new Date(me.createdAt).toDateString() : null;
+    standing = 'Your standing: <b>fighter of this house</b> — <b>' + esc(me.displayName || 'Fighter') + '</b>, on the Arena\u2019s roll' + (since ? ' since ' + esc(since) : '') + '. Your fight record, your evolution web, your devil in the Pit and your Descent and Galactic tallies all stand under your name.'
+      + (me.gkMemberId
+        ? ' This fighter is linked to the Gatekeeper: ' + (me.gkRank ? '<b>' + esc(me.gkRank) + '</b> — one membership across all the houses, held at the Gatekeeper and read live from it.' : 'linked, with no standing read yet.')
+        : ' This fighter is not linked to a Gatekeeper account — the Arena\u2019s own sign-in is your door here.');
+  } else {
+    standing = 'You are <b>not a member of The Twin Arena</b> yet — you are fighting as a guest, and no claimed profile stands on this house\u2019s roll in your name. Guest fights teach the Twin all the same, but the record, the devil and the board belong to claimed profiles.';
+  }
+  const what = 'Membership here is a <b>claimed fighter profile</b>, and it is <b>free</b> — there is no price on this door and no paid tier in this house. A profile carries your fight record, your evolution web, your own devil in the Pit, your Descent and Galactic tallies, and your place on the leaderboard. The Twin Arena is a house of Hallsenterprise: one free Gatekeeper account opens every house, and a member who arrives through the Gatekeeper lands here already signed in.';
+  const join = claimed
+    ? 'You are already in — this panel is your standing, read from the roll just now. Your master membership lives at the Gatekeeper: <a href="https://gatekeeper.hallsenterprise.com/__gk/me">My Gatekeeper</a> shows everything you belong to, in every house.'
+    : 'Join on this house\u2019s own door: <a href="/signup">Claim your profile</a> — free, a name and a password, nothing else. Already claimed? <a href="/login">Sign in</a>. New to everything? One free account at the Gatekeeper opens every house: <a href="https://gatekeeper.hallsenterprise.com/#opengate">join free at the Gatekeeper</a>.';
+  return '<div class="mm-panel"><h2>My Membership — The Twin Arena</h2>'
+    + '<div class="mm-sec"><h3>Your standing here</h3><p>' + standing + '</p></div>'
+    + '<div class="mm-sec"><h3>What membership here is</h3><p>' + what + '</p></div>'
+    + '<div class="mm-sec"><h3>How to join</h3><p>' + join + '</p></div>'
+    + '<p class="mm-foot">One account opens every house — free to join, and every house shows its price on its own door. This panel was read from the house roll at the moment you opened it.</p></div>';
+}
+
+function mmOverlay(me) {
+  return '<style>\n' + MM_CSS + '\n</style>\n'
+    + '<div id="mmOverlay" class="mm-overlay" hidden><div class="mm-card" role="dialog" aria-modal="true" aria-label="My Membership">'
+    + '<button class="mm-x" type="button" aria-label="Close">&times;</button>'
+    + '<div id="mmBody" data-mm-state="filled">' + mmPanel(me) + '</div></div></div>\n'
+    + MM_BLOCK_A + '\n' + MM_BLOCK_B;
+}
+
 function shell(title, body, me) {
   const who = me && me.email
     ? `<a href="/profile">${me.photo ? `<img class="navface" src="${esc(me.photo)}" alt="">` : ''}${esc(me.displayName || 'Fighter')}</a> <a href="/auth/logout">Sign out</a>`
@@ -17,7 +70,7 @@ function shell(title, body, me) {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- twin-arena build: 2026.11.27-galactic-1944 -->
+<!-- twin-arena build: 2026.12.21.1 (the Arena comes home to Ironhold; My Membership founding panel) -->
 <title>${esc(title)} — THE TWIN ARENA</title>
 <link rel="stylesheet" href="/css/style.css">
 <script src="/js/sfx.js"></script>
@@ -26,15 +79,17 @@ ${EMBERS_HTML}
 <header class="topbar">
   <a class="brand" href="/"><span class="brandmark">◐</span> THE TWIN ARENA</a>
   <button id="navtoggle" class="navtoggle" type="button" aria-expanded="false" aria-controls="topnav" aria-label="Open the menu">☰</button>
-  <nav id="topnav"><a href="/arena">Fight</a><a href="/pit">The Pit</a><a href="/descent">The Descent</a><a href="/galactic">The Galactic</a><a href="/web">Evolution</a>${who}<button id="soundbtn" class="ghostbtn soundbtn" type="button">Sound: on</button></nav>
+  <nav id="topnav"><a href="/arena">Fight</a><a href="/pit">The Pit</a><a href="/descent">The Descent</a><a href="/galactic">The Galactic</a><a href="/web">Evolution</a>${who}<a href="/my-membership" data-mm>My Membership</a><button id="soundbtn" class="ghostbtn soundbtn" type="button">Sound: on</button></nav>
 </header>
 <main>${body}</main>
 <footer class="foot">
   <p>A game about Gatekeeper's Twin — the sparring partner that learns. Every fight here teaches it a shape;
   every shape makes the next fighter's road harder. Play is asynchronous: you fight the Twin other fighters educated,
   and other fighters will meet the one you educate. No live player-versus-player — the opponent is the Twin, and it is enough.</p>
+  <p><a href="mailto:steven@hallsenterprise.com">Contact me</a></p>
 </footer>
 <script src="/js/site.js"></script>
+${mmOverlay(me)}
 </body></html>`;
 }
 
@@ -459,7 +514,8 @@ function authPage(state, me, kind, error) {
       <label>Gatekeeper Member Key<input name="key" type="password" autocomplete="off"></label>
       <button class="fightbtn" type="submit">Sign in with my Member Key</button>
     </form>
-    <p class="dim">One membership across every house: your Gatekeeper member key opens the Arena too — and arriving through the Gatekeeper's gate signs you in with no form at all.</p>` : ''}
+    <p class="dim">One membership across every house: your Gatekeeper member key opens the Arena too — and arriving through the Gatekeeper's gate signs you in with no form at all.</p>
+    ${process.env.GK_MEMBERSHIP_SECRET ? `<p class="dim"><a href="/auth/hub">Sign in with a passkey or Google</a> — at the Gatekeeper, the one sign-in for every house. Your face or your Google account speaks there, and the Gatekeeper lands you back here.</p>` : ''}` : ''}
     <p class="dim">${isLogin ? 'New here? <a href="/signup">Claim your profile</a>' : 'Already fighting? <a href="/login">Sign in</a>'}</p>
   </section>`;
   return shell(isLogin ? 'Sign in' : 'Sign up', body, me);
@@ -580,6 +636,7 @@ function profilePage(state, p, opts) {
           <label class="check"><input type="checkbox" name="publicProfile" ${p.publicProfile !== false ? 'checked' : ''}> Show me on the public leaderboard</label>
           <button type="submit">Save</button>
         </form>
+        <p class="dim">Signing out here ends the Arena only — this house, on this device. To sign a device out of every house at once, use your Gatekeeper profile, where your devices are listed by name.</p>
         ${inventory}
         ${gearShelf}
         ${modsSection}
@@ -1537,4 +1594,4 @@ function deckPage(state, opts) {
   return shell('Arena Deck', body, null);
 }
 
-module.exports = { esc, shell, landing, arenaPage, authPage, profilePage, fighterPage, webPage, verdictPage, challengePage, deckPage, maintenanceCard, pitPage, devilCardHtml, descentPage, galacticPage, galacticFlyPage, galacticScrollPage, galacticBridgePage, shipSvg };
+module.exports = { esc, shell, mmPanel, landing, arenaPage, authPage, profilePage, fighterPage, webPage, verdictPage, challengePage, deckPage, maintenanceCard, pitPage, devilCardHtml, descentPage, galacticPage, galacticFlyPage, galacticScrollPage, galacticBridgePage, shipSvg };

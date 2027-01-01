@@ -377,7 +377,7 @@ try {
   const flyPage = await text(capJar, '/galactic/fly?form=scroll');
   check('the 1944 page serves (FLY THE CLIMB + the scroll client)',
     flyPage.status === 200 && flyPage.body.includes('FLY THE CLIMB') && flyPage.body.includes('galactic-scroll.js'));
-  check('the build stamp names the 1944 build', flyPage.body.includes('2026.11.27-galactic-1944'));
+  check('the build stamp names the 1944 build', flyPage.body.includes('2026.12.21.1'));
   const clientJs = await text(capJar, '/js/galactic-scroll.js');
   check('the scroll client serves with its mirrored math',
     clientJs.status === 200 && clientJs.body.includes('SCROLL-MATH-BEGIN') && clientJs.body.includes('ACTIVATE'));
